@@ -1967,6 +1967,20 @@ public class InAppWebView: WKWebView, UIScrollViewDelegate, WKUIDelegate,
             }
         }
         
+        let nsError = error as NSError
+        let userInfoDescription = nsError.userInfo
+            .map { key, value in "\(key)=\(value)" }
+            .sorted()
+            .joined(separator: "; ")
+        NSLog(
+            "[MinTsifryTrustEvaluator] navigation_failed domain=%@ code=%d failingUrl=%@ description=%@ userInfo=%@",
+            nsError.domain,
+            nsError.code,
+            urlError.absoluteString,
+            nsError.localizedDescription,
+            userInfoDescription
+        )
+
         let webResourceRequest = WebResourceRequest(url: urlError, headers: nil)
         let webResourceError = WebResourceError(type: errorCode, errorDescription: errorDescription)
         
@@ -2081,55 +2095,40 @@ public class InAppWebView: WKWebView, UIScrollViewDelegate, WKUIDelegate,
                 }
             }
             
-            let callback = WebViewChannelDelegate.ReceivedServerTrustAuthRequestCallback()
-            callback.nonNullSuccess = { (response: ServerTrustAuthResponse) in
-                if let action = response.action {
-                    completionHandlerCalled = true
-                    switch action {
-                        case 0:
-                            InAppWebView.credentialsProposed = []
-                            completionHandler(.cancelAuthenticationChallenge, nil)
-                            break
-                        case 1:
-                            // workaround for https://github.com/pichillilorenzo/flutter_inappwebview/issues/1924
-                            DispatchQueue.global(qos: .background).async {
-                                let exceptions = SecTrustCopyExceptions(serverTrust)
-                                SecTrustSetExceptions(serverTrust, exceptions)
-                                let credential = URLCredential(trust: serverTrust)
-                                completionHandler(.useCredential, credential)
-                            }
-                            break
-                        default:
-                            InAppWebView.credentialsProposed = []
-                            completionHandler(.performDefaultHandling, nil)
+            let host = challenge.protectionSpace.host
+            let trustChallengeId = "\(Unmanaged.passUnretained(serverTrust).toOpaque())"
+            NSLog("[MinTsifryTrustEvaluator] challenge=%@ host=%@ event=received", trustChallengeId, host)
+            if !MinTsifryTrustEvaluator.isAllowedHost(host) {
+                completionHandlerCalled = true
+                NSLog("[MinTsifryTrustEvaluator] challenge=%@ host=%@ event=default_handling_not_allowlisted", trustChallengeId, host)
+                completionHandler(.performDefaultHandling, nil)
+                return
+            }
+
+            DispatchQueue.global(qos: .background).async {
+                if let credential = MinTsifryTrustEvaluator.makeSystemTrustCredential(serverTrust, host: host) {
+                    DispatchQueue.main.async {
+                        completionHandlerCalled = true
+                        NSLog("[MinTsifryTrustEvaluator] challenge=%@ host=%@ event=use_credential_system_trust", trustChallengeId, host)
+                        completionHandler(.useCredential, credential)
                     }
-                    return false
+                    return
                 }
-                return true
-            }
-            callback.defaultBehaviour = { (response: ServerTrustAuthResponse?) in
-                if !completionHandlerCalled {
+
+                if let credential = MinTsifryTrustEvaluator.makeCustomTrustCredential(serverTrust, host: host) {
+                    DispatchQueue.main.async {
+                        completionHandlerCalled = true
+                        NSLog("[MinTsifryTrustEvaluator] challenge=%@ host=%@ event=use_credential_custom_trust", trustChallengeId, host)
+                        completionHandler(.useCredential, credential)
+                    }
+                    return
+                }
+
+                DispatchQueue.main.async {
                     completionHandlerCalled = true
-                    completionHandler(.performDefaultHandling, nil)
+                    NSLog("[MinTsifryTrustEvaluator] challenge=%@ host=%@ event=cancel_custom_trust_rejected", trustChallengeId, host)
+                    completionHandler(.cancelAuthenticationChallenge, nil)
                 }
-            }
-            callback.error = { [weak callback] (code: String, message: String?, details: Any?) in
-                print(code + ", " + (message ?? ""))
-                callback?.defaultBehaviour(nil)
-            }
-            
-            let runCallback = {
-                if let channelDelegate = self.channelDelegate {
-                    channelDelegate.onReceivedServerTrustAuthRequest(challenge: ServerTrustChallenge(fromChallenge: challenge), callback: callback)
-                } else {
-                    callback.defaultBehaviour(nil)
-                }
-            }
-            
-            if windowId != nil, !windowCreated {
-                windowBeforeCreatedCallbacks.append(runCallback)
-            } else {
-                runCallback()
             }
         }
         else if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodClientCertificate {
