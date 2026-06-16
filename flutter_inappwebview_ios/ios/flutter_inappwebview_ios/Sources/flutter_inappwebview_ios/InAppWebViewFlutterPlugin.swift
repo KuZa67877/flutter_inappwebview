@@ -45,6 +45,7 @@ public class InAppWebViewFlutterPlugin: NSObject, FlutterPlugin {
         
         super.init()
         
+        MinTsifryTrustEvaluator.preloadAnchorCertificates()
         registrar.register(FlutterWebViewFactory(plugin: self) as FlutterPlatformViewFactory, withId: FlutterWebViewFactory.VIEW_TYPE_ID)
         
         platformUtil = PlatformUtil(plugin: self)

@@ -14,7 +14,10 @@ A new Flutter plugin.
   s.author           = { 'Your Company' => 'email@example.com' }
   s.source           = { :path => '.' }
   s.source_files = 'flutter_inappwebview_ios/Sources/flutter_inappwebview_ios/**/*.swift'
-  s.resources = 'flutter_inappwebview_ios/Sources/flutter_inappwebview_ios/Resources/**/*.storyboard'
+  s.resources = [
+    'flutter_inappwebview_ios/Sources/flutter_inappwebview_ios/Resources/**/*.storyboard',
+    'flutter_inappwebview_ios/Sources/flutter_inappwebview_ios/Resources/MinTsifryCA/*'
+  ]
   s.dependency 'Flutter'
   s.resource_bundles = {'flutter_inappwebview_ios_privacy' => ['flutter_inappwebview_ios/Sources/flutter_inappwebview_ios/Resources/PrivacyInfo.xcprivacy']}
 
